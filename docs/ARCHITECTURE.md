@@ -165,7 +165,7 @@ URLs are computed on-the-fly from the stable identity when needed.
 - `_extract_first_asset_info()`: Extract `(filename, subfolder, type)` from outputs
 - `get_queue()`: Direct passthrough to `/queue` endpoint
 - `get_history(prompt_id)`: Direct passthrough to `/history` endpoint
-- `cancel_prompt(prompt_id)`: Cancel queued or running jobs
+- `cancel_prompt(prompt_id)`: Request cancellation by ID
 
 **Thin Adapter Philosophy:**
 The client delegates execution to ComfyUI rather than reimplementing queue logic. ComfyUI is the source of truth for job state.
@@ -458,9 +458,14 @@ Uses deep copy of stored workflow, applies overrides via `_update_workflow_param
 
 ### Cancellation
 
-`cancel_job(prompt_id)` cancels queued or running jobs:
-- Direct passthrough to ComfyUI `/queue` with delete action
-- Provides user control and resource management
+`cancel_job(prompt_id)` first posts to `/api/jobs/{job_id}/cancel`. A true
+`cancelled` flag confirms dispatch. A false flag triggers read-only queue and
+history checks to distinguish an active job from a finished or unknown job.
+
+Only HTTP 404/405 enables the legacy fallback. Check the queue and post
+`{"delete": [prompt_id]}` to `/queue` only for a pending job. The empty 200
+response also occurs if the job started in the meantime. Never call
+`/interrupt`: older servers may ignore the ID and interrupt another job.
 
 ## Publish System
 

@@ -170,7 +170,7 @@ No migration is required unless you want the new capabilities.
 - **`get_job`**: Poll job completion status by prompt_id - check if a job has finished
 - **`list_assets`**: Browse recently generated assets - enables AI memory and iteration
 - **`get_asset_metadata`**: Get full provenance and parameters for an asset - includes workflow history
-- **`cancel_job`**: Cancel a queued or running job
+- **`cancel_job`**: Request cancellation by ID. Running jobs require ComfyUI's per-job cancellation endpoint. [Status and compatibility](docs/REFERENCE.md#cancel_job)
 
 ### Configuration Tools
 

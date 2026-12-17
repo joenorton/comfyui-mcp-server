@@ -114,10 +114,10 @@ def test_asset_metadata_includes_provenance(job_tools, asset_registry, sample_as
 
 
 def test_cancel_job_forwards_id(job_tools, client, call_tool):
-    client.cancel_prompt.return_value = {}
+    client.cancel_prompt.return_value = {"status": "cancel_requested"}
     result = call_tool(job_tools, "cancel_job", prompt_id="stop-me")
     client.cancel_prompt.assert_called_once_with("stop-me")
-    assert result["status"] == "cancelled"
+    assert result["status"] == "cancel_requested"
     assert result["prompt_id"] == "stop-me"
 
 
@@ -125,4 +125,4 @@ def test_cancel_failure_is_reported(job_tools, client, call_tool):
     client.cancel_prompt.side_effect = TimeoutError("cancel timed out")
     result = call_tool(job_tools, "cancel_job", prompt_id="stop-me")
     assert "cancel timed out" in result["error"]
-    assert result.get("status") != "cancelled"
+    assert result["status"] == "error"

@@ -47,7 +47,8 @@ def test_cancel_deletes_only_requested_pending_job(backend, jobs, call_tool):
     backend.running = [active]
     backend.pending = [[2, "remove", {}, {}, []], other]
 
-    call_tool(jobs, "cancel_job", prompt_id="remove")
+    result = call_tool(jobs, "cancel_job", prompt_id="remove")
+    assert result["status"] == "cancel_requested"
 
     assert backend.posts == [{"delete": ["remove"]}]
     queue = call_tool(jobs, "get_queue_status")
@@ -67,18 +68,59 @@ def test_queue_delete_does_not_interrupt_active_job(backend, client):
     assert client.get_queue()["queue_running"] == [active]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=requests.exceptions.JSONDecodeError,
-    reason="cancel_prompt parses ComfyUI's empty HTTP 200 as JSON",
-)
-def test_cancel_accepts_empty_success_response(backend, client):
+@pytest.mark.parametrize("http_status", [404, 405])
+def test_cancel_accepts_empty_success_response(backend, client, http_status):
+    backend.cancel_reply = (http_status, {})
     backend.pending = [[1, "remove", {}, {}, []]]
-    try:
-        client.cancel_prompt("remove")
-    except Exception as exc:
-        # The client wraps requests errors. Only expect the known decode failure.
-        if isinstance(exc.__context__, requests.exceptions.JSONDecodeError):
-            raise exc.__context__ from None
-        raise
+    result = client.cancel_prompt("remove")
+    assert result["status"] == "cancel_requested"
     assert client.get_queue()["queue_pending"] == []
+
+
+def test_running_job_uses_only_targeted_endpoint(backend, jobs, call_tool):
+    backend.running = [[1, "active", {}, {}, []]]
+    backend.cancel_reply = (200, {"cancelled": True})
+    result = call_tool(jobs, "cancel_job", prompt_id="active")
+    assert backend.post_paths == ["/api/jobs/active/cancel"]
+    assert result["status"] == "cancel_requested"
+    assert result["comfy_response"] == {"cancelled": True}
+
+
+def test_legacy_running_job_is_left_alone(backend, jobs, call_tool):
+    backend.running = [[1, "active", {}, {}, []]]
+    result = call_tool(jobs, "cancel_job", prompt_id="active")
+    assert result["status"] == "unsupported"
+    assert backend.post_paths == ["/api/jobs/active/cancel"]
+
+
+@pytest.mark.parametrize("reply", [(404, {}), (200, {"cancelled": False})])
+def test_finished_and_missing_jobs(backend, client, reply):
+    backend.cancel_reply = reply
+    backend.history["done"] = {"outputs": {}}
+    assert client.cancel_prompt("done")["status"] == "already_finished"
+    assert client.cancel_prompt("unknown")["status"] == "not_found"
+    assert backend.post_paths == ["/api/jobs/done/cancel", "/api/jobs/unknown/cancel"]
+
+
+def test_targeted_no_op_does_not_retry_deletion(backend, client):
+    backend.pending = [[1, "pending", {}, {}, []]]
+    backend.cancel_reply = (200, {"cancelled": False})
+    assert client.cancel_prompt("pending")["status"] == "not_cancelled"
+    assert backend.post_paths == ["/api/jobs/pending/cancel"]
+
+
+@pytest.mark.parametrize("reply", [(403, {}), (500, {}), (307, {}), (200, {"cancelled": "false"})])
+def test_failure_never_triggers_a_second_post(backend, jobs, call_tool, reply):
+    backend.pending = [[1, "pending", {}, {}, []]]
+    backend.cancel_reply = reply
+    result = call_tool(jobs, "cancel_job", prompt_id="pending")
+    assert result["status"] == "error"
+    assert result["error"]
+    assert backend.post_paths == ["/api/jobs/pending/cancel"]
+
+
+@pytest.mark.parametrize("invalid", ["", "  ", "..", "a/b"])
+def test_invalid_id_rejected_before_post(backend, client, invalid):
+    with pytest.raises(ValueError):
+        client.cancel_prompt(invalid)
+    assert backend.post_paths == []

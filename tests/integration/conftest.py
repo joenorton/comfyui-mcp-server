@@ -2,7 +2,7 @@
 
 Source-derived, not a live capture. Comfy-Org/ComfyUI at
 a9d0f809a72b3987c2eb14592d2d8911493578fa:
-- server.py:115-117, 1139-1164, 1250-1262 (public queue entries, history, deletion)
+- server.py:115-117, 1038-1081, 1139-1164, 1250-1262 (public queue entries, history, deletion)
 - execution.py:1469-1474, 1517-1555 (history records and pending queue deletion)
 
 IDs and payloads are synthetic. Tests supply public five-field queue entries.
@@ -45,6 +45,14 @@ def backend(monkeypatch):
             self.wfile.write(body)
 
         def do_POST(self):
+            state.post_paths.append(self.path)
+            if self.path.startswith("/api/jobs/") and self.path.endswith("/cancel"):
+                code, payload = state.cancel_reply
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode())
+                return
             if self.path != "/queue":
                 self.send_error(404)
                 return
@@ -74,6 +82,8 @@ class QueueState:
         self.pending = []
         self.history = {}
         self.posts = []
+        self.post_paths = []
+        self.cancel_reply = (404, {})  # Default to legacy ComfyUI.
 
 
 @pytest.fixture

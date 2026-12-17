@@ -303,26 +303,13 @@ def register_job_tools(
     
     @mcp.tool()
     def cancel_job(prompt_id: str) -> dict:
-        """Cancel a queued or running job.
-        
-        Allows the AI to cancel jobs that are no longer needed, providing
-        user control and resource management. Can cancel jobs that are
-        queued or currently running.
-        
-        Args:
-            prompt_id: The prompt ID to cancel (from workflow submission)
-        
-        Returns:
-            Dict with cancellation status
+        """Request cancellation of one prompt ID. Running jobs require targeted cancellation support.
+
+        A cancel_requested result is not proof that execution stopped. Check get_job.
         """
         try:
             result = comfyui_client.cancel_prompt(prompt_id)
-            return {
-                "status": "cancelled",
-                "prompt_id": prompt_id,
-                "message": "Job cancellation requested",
-                "comfy_response": result
-            }
+            return {"prompt_id": prompt_id, **result}
         except Exception as e:
             logger.exception(f"Failed to cancel job {prompt_id}")
-            return {"error": str(e)}
+            return {"status": "error", "prompt_id": prompt_id, "error": str(e)}
