@@ -9,7 +9,6 @@ import copy
 import json
 import os
 import tempfile
-import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -44,9 +43,10 @@ class TestWorkflowCacheMtime:
         assert loaded1["1"]["class_type"] == "A"
 
         # Modify on disk (ensure mtime actually changes)
-        time.sleep(0.05)
+        new_mtime = wf_file.stat().st_mtime + 2
         modified = {"1": {"inputs": {"prompt": "PARAM_PROMPT"}, "class_type": "B"}}
         wf_file.write_text(json.dumps(modified))
+        os.utime(wf_file, (new_mtime, new_mtime))
 
         # Second load — should detect mtime change and reload
         loaded2 = mgr.load_workflow("test_wf")
@@ -67,9 +67,10 @@ class TestWorkflowCacheMtime:
         assert defn.template["1"]["class_type"] == "X"
 
         # Modify on disk
-        time.sleep(0.05)
+        new_mtime = wf_file.stat().st_mtime + 2
         modified = {"1": {"inputs": {"prompt": "PARAM_PROMPT"}, "class_type": "Y"}}
         wf_file.write_text(json.dumps(modified))
+        os.utime(wf_file, (new_mtime, new_mtime))
 
         # render_workflow should refresh the definition first
         workflow = mgr.render_workflow(defn, {"prompt": "hello"})
@@ -85,11 +86,12 @@ class TestWorkflowCacheMtime:
 
         mgr = WorkflowManager(wf_dir)
         loaded1 = mgr.load_workflow("cached")
-        loaded2 = mgr.load_workflow("cached")
+        with patch("builtins.open", side_effect=AssertionError("unexpected cache miss")):
+            loaded2 = mgr.load_workflow("cached")
 
         # Both should succeed and return deep copies
         assert loaded1 == loaded2
-        assert loaded1 is not loaded2  # deep copy
+        assert loaded1["1"] is not loaded2["1"]
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +200,8 @@ class TestTimeoutJobHandle:
 
     def test_wait_for_prompt_returns_none_on_timeout(self):
         """_wait_for_prompt should return None after max_attempts exhausted."""
-        client = ComfyUIClient("http://localhost:8188")
+        with patch.object(ComfyUIClient, "_get_available_models", return_value=[]):
+            client = ComfyUIClient("http://localhost:8188")
 
         # Mock requests.get to always return "not ready yet" (empty history)
         mock_response = MagicMock()
@@ -213,7 +216,8 @@ class TestTimeoutJobHandle:
 
     def test_run_custom_workflow_returns_running_on_timeout(self):
         """run_custom_workflow should return status='running' on timeout."""
-        client = ComfyUIClient("http://localhost:8188")
+        with patch.object(ComfyUIClient, "_get_available_models", return_value=[]):
+            client = ComfyUIClient("http://localhost:8188")
 
         with patch.object(client, "_queue_workflow", return_value="test-prompt-id"):
             with patch.object(client, "_wait_for_prompt", return_value=None):

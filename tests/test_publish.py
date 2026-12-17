@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 import pytest
 
+from mcp.server.fastmcp import FastMCP
+from tools.publish import register_publish_tools
 from managers.publish_manager import (
     PublishConfig,
     PublishManager,
@@ -727,26 +729,28 @@ class TestPublishIntegration:
             manifest = json.load(f)
         assert manifest["hero-image"] == target_path.name
     
-    def test_publish_rejects_expired_asset(self, tmp_path, asset_registry):
-        """Test that publishing rejects expired assets"""
+    def test_publish_rejects_expired_asset(self, tmp_path, asset_registry, sample_asset_data, call_tool):
+        """Check the public error even when the source file is still present."""
         from datetime import datetime, timedelta
-        
-        # Register and immediately expire
-        asset_record = asset_registry.register_asset(
-            filename="test.png",
-            subfolder="",
-            folder_type="output",
-            workflow_id="generate_image",
-            prompt_id="test_prompt_123"
+
+        output = tmp_path / "output"
+        output.mkdir()
+        destination = tmp_path / "publish"
+        destination.mkdir()
+        config = PublishConfig(
+            project_root=tmp_path, publish_root=destination, comfyui_output_root=output
         )
-        
-        # Manually expire the asset
-        asset_record.expires_at = datetime.now() - timedelta(hours=1)
-        
-        # Asset should not be found
-        found = asset_registry.get_asset(asset_record.asset_id)
-        assert found is None
-    
+        server = FastMCP("publish")
+        register_publish_tools(server, asset_registry, PublishManager(config))
+        asset = asset_registry.register_asset(**sample_asset_data)
+        (output / asset.filename).write_bytes(b"still on disk")
+        asset.expires_at = datetime.now() - timedelta(hours=1)
+
+        result = call_tool(server, "publish_asset", asset_id=asset.asset_id, target_filename="hero.png")
+
+        assert result["error_code"] == "ASSET_NOT_FOUND_OR_EXPIRED"
+        assert not (destination / "hero.png").exists()
+
     def test_publish_rejects_path_traversal(self, tmp_path):
         """Test that publishing rejects path traversal attempts"""
         output_root = tmp_path / "comfyui" / "output"
