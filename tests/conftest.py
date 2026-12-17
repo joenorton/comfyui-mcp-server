@@ -1,5 +1,8 @@
 """Pytest configuration and fixtures"""
 
+import asyncio
+import json
+
 import pytest
 from managers.asset_registry import AssetRegistry
 
@@ -27,3 +30,13 @@ def sample_asset_data():
         "submitted_workflow": {"nodes": []},
         "metadata": {"test": "metadata"}
     }
+
+
+@pytest.fixture
+def call_tool():
+    """Invoke a registered MCP tool in process and decode its JSON response."""
+    def call(server, name, **arguments):
+        content = asyncio.run(server.call_tool(name, arguments))
+        return json.loads(content[0].text)
+
+    return call

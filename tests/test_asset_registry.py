@@ -1,9 +1,8 @@
 """Unit tests for AssetRegistry"""
-import pytest
-import time
 from datetime import datetime, timedelta
+from unittest.mock import patch
+
 from managers.asset_registry import AssetRegistry
-from models.asset import AssetRecord
 
 
 def test_register_and_lookup():
@@ -54,7 +53,7 @@ def test_special_characters_in_filename():
     assert "test%20image%20%232.png" in url
     assert "my%20folder%2Fsub" in url
     # Should not have unencoded spaces
-    assert " " not in url.split("?")[1] if "?" in url else True
+    assert " " not in url
 
 
 def test_duplicate_filename_handling():
@@ -113,7 +112,7 @@ def test_list_assets_filtering():
     
     # Test limit
     assets = registry.list_assets(limit=2)
-    assert len(assets) <= 2
+    assert len(assets) == 2
     
     # Test workflow filtering
     image_assets = registry.list_assets(workflow_id="generate_image")
@@ -128,35 +127,20 @@ def test_list_assets_filtering():
         assert all_assets[i].created_at >= all_assets[i + 1].created_at
 
 
-def test_asset_expiration():
-    """Test TTL cleanup works"""
-    # Use very short TTL for testing
-    registry = AssetRegistry(ttl_hours=0.0001, comfyui_base_url="http://localhost:8188")  # ~0.36 seconds
-    
-    asset_record = registry.register_asset(
-        filename="temp.png",
-        subfolder="",
-        folder_type="output",
-        workflow_id="generate_image",
-        prompt_id="test_123",
-        comfy_history={},
-        submitted_workflow={}
-    )
-    
-    asset_id = asset_record.asset_id
-    
-    # Asset should exist immediately
-    assert registry.get_asset(asset_id) is not None
-    
-    # Wait for expiration
-    time.sleep(1)
-    
-    # Cleanup should remove it
-    registry.cleanup_expired()
-    assert registry.get_asset(asset_id) is None
-    
-    # Identity lookup should also return None
-    assert registry.get_asset_by_identity("temp.png", "", "output") is None
+def test_asset_expiration(asset_registry, sample_asset_data):
+    """Advance the registry clock past its TTL without sleeping."""
+    start = datetime(2026, 1, 1)
+    with patch("managers.asset_registry.datetime") as clock:
+        clock.now.return_value = start
+        asset = asset_registry.register_asset(**sample_asset_data)
+        assert asset.expires_at == start + timedelta(hours=24)
+        clock.now.return_value = asset.expires_at - timedelta(seconds=1)
+        assert asset_registry.get_asset(asset.asset_id) is asset
+
+        clock.now.return_value = asset.expires_at + timedelta(seconds=1)
+        assert asset_registry.cleanup_expired() == 1
+        assert asset_registry.get_asset(asset.asset_id) is None
+        assert asset_registry.get_asset_by_identity(asset.filename, "", "output") is None
 
 
 def test_empty_subfolder():
@@ -174,8 +158,7 @@ def test_empty_subfolder():
     
     url = asset_record.asset_url
     # Should not have empty subfolder parameter
-    assert "subfolder=&" not in url
-    assert "subfolder=" not in url or "subfolder=" in url and url.split("subfolder=")[1].startswith("&")
+    assert "subfolder=" not in url
 
 
 def test_provenance_storage():

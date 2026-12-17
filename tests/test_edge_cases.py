@@ -1,7 +1,8 @@
 """Edge case tests"""
-import pytest
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
+
 from managers.asset_registry import AssetRegistry
-from models.asset import AssetRecord
 
 
 def test_empty_comfyui_history():
@@ -61,6 +62,7 @@ def test_unicode_characters_in_filename():
     assert asset_record.filename == "测试_画像_🎨.png"
     url = asset_record.asset_url
     # Should be properly encoded
+    assert parse_qs(urlsplit(url).query)["filename"] == [asset_record.filename]
     assert "测试" not in url  # Should be encoded
     assert url.startswith("http://")
 
@@ -88,7 +90,7 @@ def test_multiple_assets_same_workflow():
 
 def test_asset_cleanup_on_expiration():
     """Test that expired assets are cleaned up"""
-    registry = AssetRegistry(ttl_hours=0.0001, comfyui_base_url="http://localhost:8188")
+    registry = AssetRegistry(ttl_hours=24, comfyui_base_url="http://localhost:8188")
     
     # Register multiple assets
     asset_ids = []
@@ -102,11 +104,8 @@ def test_asset_cleanup_on_expiration():
             comfy_history={},
             submitted_workflow={}
         )
+        record.expires_at = datetime.now() - timedelta(seconds=1)
         asset_ids.append(record.asset_id)
-    
-    # Wait for expiration
-    import time
-    time.sleep(1)
     
     # Cleanup
     cleaned = registry.cleanup_expired()
@@ -179,6 +178,6 @@ def test_nested_subfolder():
     
     url = asset_record.asset_url
     # Should have subfolder parameter
-    assert "subfolder=" in url
+    assert parse_qs(urlsplit(url).query)["subfolder"] == ["2024/01/15"]
     # Should be encoded
     assert "2024/01/15" not in url  # Should be encoded
