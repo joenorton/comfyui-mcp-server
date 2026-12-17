@@ -485,7 +485,7 @@ class ComfyUIClient:
         """
         try:
             if prompt_id:
-                url = f"{self.base_url}/history/{prompt_id}"
+                url = f"{self.base_url}/history/{quote(prompt_id, safe='')}"
             else:
                 url = f"{self.base_url}/history"
             response = requests.get(url, timeout=10)
@@ -496,22 +496,65 @@ class ComfyUIClient:
             raise Exception(f"Failed to get history: {e}")
     
     def cancel_prompt(self, prompt_id: str) -> Dict[str, Any]:
-        """Cancel a queued or running prompt.
-        
-        Args:
-            prompt_id: The prompt ID to cancel.
-        
-        Returns:
-            Response from ComfyUI cancel endpoint.
-        """
-        try:
-            response = requests.post(
-                f"{self.base_url}/queue",
-                json={"delete": [prompt_id]},
-                timeout=10
-            )
+        """Request cancellation of one job without risking a global interrupt."""
+        if not prompt_id.strip() or prompt_id in (".", "..") or "/" in prompt_id:
+            raise ValueError("Invalid prompt ID")
+
+        # A job-specific endpoint is safe even if the queue changes mid-request.
+        # Some older /interrupt handlers ignore the ID and interrupt globally.
+        job_id = quote(prompt_id, safe="")
+        response = requests.post(
+            f"{self.base_url}/api/jobs/{job_id}/cancel", timeout=10, allow_redirects=False
+        )
+        legacy = response.status_code in (404, 405)
+        if not legacy:
             response.raise_for_status()
-            return response.json()
-        except requests.RequestException as e:
-            logger.error(f"Failed to cancel prompt {prompt_id}: {e}")
-            raise Exception(f"Failed to cancel prompt: {e}")
+            if response.status_code != 200:
+                raise ValueError(f"Unexpected cancellation status: {response.status_code}")
+            result = response.json()
+            if not isinstance(result, dict) or not isinstance(result.get("cancelled"), bool):
+                raise ValueError("Invalid ComfyUI cancellation response")
+            if result["cancelled"]:
+                return {
+                    "status": "cancel_requested",
+                    "message": "ComfyUI dispatched cancellation. Check get_job for the outcome.",
+                    "comfy_response": result,
+                }
+
+        # Distinguish a no-op from a finished job. Never retry a supported
+        # cancellation endpoint via a second mutation.
+        queue = self.get_queue()
+
+        def contains_job(key):
+            return any(
+                isinstance(item, list) and len(item) >= 2 and item[1] == prompt_id
+                for item in queue[key]
+            )
+
+        running = contains_job("queue_running")
+        pending = contains_job("queue_pending")
+        if not running and not pending:
+            if prompt_id in self.get_history(prompt_id):
+                return {"status": "already_finished", "message": "Job is already in history."}
+            return {"status": "not_found", "message": "Job absent from queue and history."}
+        if not legacy:
+            return {"status": "not_cancelled", "message": "ComfyUI did not dispatch cancellation."}
+        if running:
+            return {
+                "status": "unsupported",
+                "message": "Safe targeted interruption is unavailable. Job left running.",
+            }
+
+        # Legacy queue deletion returns an empty 200 even if the job started
+        # between the queue read and this POST. Never infer a terminal state.
+        deletion = requests.post(
+            f"{self.base_url}/queue", json={"delete": [prompt_id]},
+            timeout=10, allow_redirects=False,
+        )
+        deletion.raise_for_status()
+        if deletion.status_code != 200:
+            raise ValueError(f"Unexpected queue deletion status: {deletion.status_code}")
+        return {
+            "status": "cancel_requested",
+            "message": "Queue deletion requested. Removal is unconfirmed. Check get_job.",
+        }

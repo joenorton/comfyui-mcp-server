@@ -298,39 +298,28 @@ get_job(prompt_id: str) -> dict
 
 ### cancel_job
 
-Cancel a queued or running job.
+Request cancellation of a single prompt by ID.
 
-**Signature:**
 ```python
 cancel_job(prompt_id: str) -> dict
 ```
 
-**Parameters:**
-- `prompt_id` (str): Prompt ID of the job to cancel
+**Compatibility:** callers previously checking for `cancelled` should handle
+`cancel_requested` and check `get_job` before reporting an outcome. A pending
+job can start while a cancellation request is in flight. Absence from the
+queue and history alone does not prove cancellation.
 
-**Returns:**
-```json
-{
-  "success": true,
-  "message": "Job cancelled"
-}
-```
+Every result includes `prompt_id` and `status`. Errors include `error`; other
+results include `message`.
 
-**Error Response:**
-```json
-{
-  "error": "Job not found or already completed"
-}
-```
-
-**Examples:**
-
-**User:** "I started a long image generation task earlier, but I want to cancel it now"
-
-**Agent:** 
-- *Calls `get_queue_status()` to find running jobs*
-- *Calls `cancel_job(prompt_id="...")` to cancel the job*
-- *Confirms cancellation to user*
+| Status | Meaning |
+| --- | --- |
+| `cancel_requested` | ComfyUI dispatched a targeted cancellation or acknowledged a legacy queue deletion request. Execution may still be running. |
+| `unsupported` | The job is running and the per-job endpoint is unavailable. No global interrupt was sent. |
+| `already_finished` | The job is in history. It may have succeeded or failed. |
+| `not_found` | The ID was absent from the queue and history at lookup time. |
+| `not_cancelled` | ComfyUI reported no action and the ID was still in the queue or running. |
+| `error` | Invalid input, communication failure or unexpected response. Check job state before retrying. |
 
 ## Asset Management Tools
 
