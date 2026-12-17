@@ -44,15 +44,23 @@ COMFYUI_MAX_DELAY = 16  # Maximum delay in seconds
 COMFYUI_OUTPUT_ROOT = os.getenv("COMFYUI_OUTPUT_ROOT")
 
 
+USE_STDIO = sys.argv[1:2] == ["--stdio"]
+
+
+def _diagnostic(message: str) -> None:
+    """Reserve stdout for MCP messages from the first line of stdio startup."""
+    print(message, file=sys.stderr if USE_STDIO else sys.stdout)
+
+
 def print_startup_banner():
     """Print a nice startup banner for the server."""
-    print("\n" + "=" * 70)
-    print("[*] ComfyUI-MCP-Server".center(70))
-    print("=" * 70)
-    print(f"  Connecting to ComfyUI at: {COMFYUI_URL}")
-    print(f"  Workflow directory: {WORKFLOW_DIR}")
-    print(f"  Asset TTL: {ASSET_TTL_HOURS} hours")
-    print("=" * 70 + "\n")
+    _diagnostic("\n" + "=" * 70)
+    _diagnostic("[*] ComfyUI-MCP-Server".center(70))
+    _diagnostic("=" * 70)
+    _diagnostic(f"  Connecting to ComfyUI at: {COMFYUI_URL}")
+    _diagnostic(f"  Workflow directory: {WORKFLOW_DIR}")
+    _diagnostic(f"  Asset TTL: {ASSET_TTL_HOURS} hours")
+    _diagnostic("=" * 70 + "\n")
 
 
 def check_comfyui_available(base_url: str) -> bool:
@@ -87,31 +95,31 @@ def wait_for_comfyui(base_url: str, max_retries: int = COMFYUI_MAX_RETRIES,
     Returns:
         True if ComfyUI becomes available, False if all retries exhausted
     """
-    print("\n" + "=" * 70)
-    print("[!]  ALERT: ComfyUI is not available!")
-    print("=" * 70)
-    print(f"  Checking for ComfyUI at: {base_url}")
-    print(f"  Waiting for ComfyUI to start (will retry {max_retries} times)...")
-    print("=" * 70 + "\n")
+    _diagnostic("\n" + "=" * 70)
+    _diagnostic("[!]  ALERT: ComfyUI is not available!")
+    _diagnostic("=" * 70)
+    _diagnostic(f"  Checking for ComfyUI at: {base_url}")
+    _diagnostic(f"  Waiting for ComfyUI to start (will retry {max_retries} times)...")
+    _diagnostic("=" * 70 + "\n")
     
     delay = initial_delay
     for attempt in range(1, max_retries + 1):
         logger.info(f"ComfyUI availability check (attempt {attempt}/{max_retries})...")
         
         if check_comfyui_available(base_url):
-            print("\n" + "=" * 70)
-            print("[+] ComfyUI is now available!")
-            print("=" * 70 + "\n")
+            _diagnostic("\n" + "=" * 70)
+            _diagnostic("[+] ComfyUI is now available!")
+            _diagnostic("=" * 70 + "\n")
             logger.info("ComfyUI is available, proceeding with server startup")
             return True
         
         if attempt < max_retries:
-            print(f"[...] Attempt {attempt}/{max_retries} failed. Retrying in {delay:.1f} seconds...")
+            _diagnostic(f"[...] Attempt {attempt}/{max_retries} failed. Retrying in {delay:.1f} seconds...")
             time.sleep(delay)
             # Exponential backoff: double the delay, but cap at max_delay
             delay = min(delay * 2, max_delay)
         else:
-            print(f"[X] Attempt {attempt}/{max_retries} failed. No more retries.")
+            _diagnostic(f"[X] Attempt {attempt}/{max_retries} failed. No more retries.")
     
     return False
 
@@ -122,12 +130,12 @@ print_startup_banner()
 # Check ComfyUI availability before initializing clients
 if not check_comfyui_available(COMFYUI_URL):
     if not wait_for_comfyui(COMFYUI_URL):
-        print("\n" + "=" * 70)
-        print("[X] ERROR: ComfyUI is not available after all retry attempts!")
-        print("=" * 70)
-        print(f"  Please ensure ComfyUI is running at: {COMFYUI_URL}")
-        print("  Start ComfyUI first, then restart this server.")
-        print("=" * 70 + "\n")
+        _diagnostic("\n" + "=" * 70)
+        _diagnostic("[X] ERROR: ComfyUI is not available after all retry attempts!")
+        _diagnostic("=" * 70)
+        _diagnostic(f"  Please ensure ComfyUI is running at: {COMFYUI_URL}")
+        _diagnostic("  Start ComfyUI first, then restart this server.")
+        _diagnostic("=" * 70 + "\n")
         sys.exit(1)
 
 # Global ComfyUI client (fallback since context isn't available)
@@ -207,30 +215,30 @@ if __name__ == "__main__":
     # Check if running as MCP command (stdio) or standalone (streamable-http)
     # When run as command by MCP client (like Cursor), use stdio transport
     # When run standalone, use streamable-http for HTTP access
-    if len(sys.argv) > 1 and sys.argv[1] == "--stdio":
-        print("\n" + "=" * 70)
-        print("[+] Server Ready".center(70))
-        print("=" * 70)
-        print(f"  Transport: stdio (for MCP clients)")
-        print(f"[+] ComfyUI verified at: {COMFYUI_URL}")
-        print("=" * 70 + "\n")
+    if USE_STDIO:
+        _diagnostic("\n" + "=" * 70)
+        _diagnostic("[+] Server Ready".center(70))
+        _diagnostic("=" * 70)
+        _diagnostic(f"  Transport: stdio (for MCP clients)")
+        _diagnostic(f"[+] ComfyUI verified at: {COMFYUI_URL}")
+        _diagnostic("=" * 70 + "\n")
         logger.info("Starting MCP server with stdio transport (for MCP clients)")
         logger.info(f"ComfyUI verified at: {COMFYUI_URL}")
         try:
             mcp.run(transport="stdio")
         except KeyboardInterrupt:
-            print("\n[*] Server stopped.")
+            _diagnostic("\n[*] Server stopped.")
     else:
-        print("\n" + "=" * 70)
-        print("[+] Server Ready".center(70))
-        print("=" * 70)
-        print(f"  Transport: streamable-http")
-        print(f"  Endpoint: http://127.0.0.1:9000/mcp")
-        print(f"[+] ComfyUI verified at: {COMFYUI_URL}")
-        print("=" * 70 + "\n")
+        _diagnostic("\n" + "=" * 70)
+        _diagnostic("[+] Server Ready".center(70))
+        _diagnostic("=" * 70)
+        _diagnostic(f"  Transport: streamable-http")
+        _diagnostic(f"  Endpoint: http://127.0.0.1:9000/mcp")
+        _diagnostic(f"[+] ComfyUI verified at: {COMFYUI_URL}")
+        _diagnostic("=" * 70 + "\n")
         logger.info("Starting MCP server with streamable-http transport on http://127.0.0.1:9000/mcp")
         logger.info(f"ComfyUI verified at: {COMFYUI_URL}")
         try:
             mcp.run(transport="streamable-http")
         except KeyboardInterrupt:
-            print("\n[*] Server stopped.")
+            _diagnostic("\n[*] Server stopped.")

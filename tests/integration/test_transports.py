@@ -65,10 +65,12 @@ async def check_session(reader, writer, backend):
     assert not errors
 
 
-def test_stdio_session(server_env, tmp_path, backend):
+@pytest.mark.parametrize("flags", [[], ["-u"]], ids=["default", "unbuffered"])
+def test_stdio_session(server_env, tmp_path, backend, flags):
     async def run():
         params = StdioServerParameters(
-            command=sys.executable, args=[str(SERVER), "--stdio"], cwd=tmp_path, env=server_env
+            command=sys.executable, args=[*flags, str(SERVER), "--stdio"],
+            cwd=tmp_path, env=server_env,
         )
         async with stdio_client(params) as (reader, writer):
             await check_session(reader, writer, backend)
@@ -76,19 +78,14 @@ def test_stdio_session(server_env, tmp_path, backend):
     asyncio.run(asyncio.wait_for(run(), TIMEOUT))
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="Startup banners leak into the stdio protocol when Python is unbuffered",
-)
 def test_stdio_silent_without_requests(server_env, tmp_path):
     """With immediate EOF, there are no requests and no protocol output."""
     result = subprocess.run(
         [sys.executable, "-u", str(SERVER), "--stdio"], input=b"", capture_output=True,
         cwd=tmp_path, env=server_env, timeout=TIMEOUT, check=True,
     )
-    if result.stdout and b"ComfyUI-MCP-Server" not in result.stdout:
-        pytest.fail(f"Unexpected stdio output: {result.stdout!r}")
     assert result.stdout == b""
+    assert b"ComfyUI-MCP-Server" in result.stderr
 
 
 @pytest.fixture
