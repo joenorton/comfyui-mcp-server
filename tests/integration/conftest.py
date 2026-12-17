@@ -3,10 +3,11 @@
 Source-derived, not a live capture. Comfy-Org/ComfyUI at
 a9d0f809a72b3987c2eb14592d2d8911493578fa:
 - server.py:115-117, 1038-1081, 1139-1164, 1250-1262 (public queue entries, history, deletion)
+- nodes.py:621-626 and server.py:850,907 (checkpoint discovery)
 - execution.py:1469-1474, 1517-1555 (history records and pending queue deletion)
 
 IDs and payloads are synthetic. Tests supply public five-field queue entries.
-No execution, queue scheduling, running-job interrupts or model discovery.
+No execution, queue scheduling, running-job interrupts or model loading.
 """
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -27,7 +28,11 @@ def backend(monkeypatch):
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path == "/queue":
+            if self.path == "/object_info/CheckpointLoaderSimple":
+                data = {"CheckpointLoaderSimple": {
+                    "input": {"required": {"ckpt_name": [state.models, {}]}}
+                }}
+            elif self.path == "/queue":
                 data = {"queue_running": state.running, "queue_pending": state.pending}
             elif self.path == "/history":
                 data = state.history
@@ -78,6 +83,7 @@ def backend(monkeypatch):
 
 class QueueState:
     def __init__(self):
+        self.models = ["fixture-a.safetensors", "fixture-b.ckpt"]
         self.running = []
         self.pending = []
         self.history = {}
@@ -87,7 +93,5 @@ class QueueState:
 
 
 @pytest.fixture
-def client(backend, monkeypatch):
-    # Constructor normally queries /object_info, unrelated to these endpoints.
-    monkeypatch.setattr(ComfyUIClient, "_get_available_models", lambda self: [])
+def client(backend):
     return ComfyUIClient(backend.url)
